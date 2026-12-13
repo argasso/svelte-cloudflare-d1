@@ -1,5 +1,5 @@
 import { sql, relations } from 'drizzle-orm';
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { createInsertSchema, createSelectSchema } from 'drizzle-valibot';
 import * as v from 'valibot';
 import { commonColumns, statusEnum, syncColumns } from '../utils';
@@ -33,7 +33,11 @@ export const product = sqliteTable('product', {
 
 	...syncColumns,
 	...commonColumns
-});
+}, (t) => [
+	// Storefront listings filter to Active products; cheap now (~400 rows) but
+	// keeps the scan off the hot path as the catalogue grows.
+	index('product_status_idx').on(t.status)
+]);
 
 export const productRelations = relations(product, ({ many }) => ({
 	variants: many(variant),

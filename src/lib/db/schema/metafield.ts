@@ -1,5 +1,5 @@
 import { relations } from 'drizzle-orm';
-import { sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { createInsertSchema, createSelectSchema } from 'drizzle-valibot';
 import { commonColumns } from '../utils';
 import { product } from './product';
@@ -27,7 +27,14 @@ export const metafield = sqliteTable('metafield', {
 	valueJson: text('value_json', { mode: 'json' }),
 
 	...commonColumns
-});
+}, (t) => [
+	// Fetch a specific owner's metafields (book-detail variants, category covers):
+	// without this, `WHERE owner_id IN (…)` scans the whole table (~5k rows).
+	index('metafield_owner_idx').on(t.ownerId),
+	// Facet load reads the book facet metafields across all variants:
+	// `WHERE owner_type=… AND namespace=… AND key IN (…)`.
+	index('metafield_lookup_idx').on(t.ownerType, t.namespace, t.key)
+]);
 
 export const metafieldRelations = relations(metafield, ({ one }) => ({
 	product: one(product, {

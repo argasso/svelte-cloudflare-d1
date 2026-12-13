@@ -1,5 +1,5 @@
 import { relations } from 'drizzle-orm';
-import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { createInsertSchema, createSelectSchema } from 'drizzle-valibot';
 import { commonColumns, syncColumns } from '../utils';
 import { product } from './product';
@@ -47,7 +47,12 @@ export const variant = sqliteTable('variant', {
 
 	...syncColumns,
 	...commonColumns
-});
+}, (t) => [
+	// Variants are almost always fetched for a set of products (listings, prices,
+	// covers, book detail). SQLite doesn't auto-index FK columns, so without this
+	// `WHERE product_id IN (…)` scans every variant.
+	index('variant_product_idx').on(t.productId)
+]);
 
 export const variantRelations = relations(variant, ({ one, many }) => ({
 	product: one(product, {

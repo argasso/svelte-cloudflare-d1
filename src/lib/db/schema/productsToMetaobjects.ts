@@ -1,5 +1,5 @@
 import { relations } from 'drizzle-orm';
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { createInsertSchema } from 'drizzle-valibot';
 import { product } from './product';
 import { metaobject } from './metaobject';
@@ -26,7 +26,12 @@ export const productsToMetaobjects = sqliteTable(
 		position: integer('position').default(0)
 	},
 	(table) => ({
-		pk: primaryKey({ columns: [table.productId, table.metaobjectId] })
+		pk: primaryKey({ columns: [table.productId, table.metaobjectId] }),
+		// Category pages resolve their linked products by `metaobject_id`, which the
+		// product-id-leading PK can't serve; the facet author list filters by
+		// `relation_type` across all rows. Both scan the join table without these.
+		byMetaobject: index('p2m_metaobject_idx').on(table.metaobjectId, table.relationType),
+		byRelation: index('p2m_relation_idx').on(table.relationType)
 	})
 );
 

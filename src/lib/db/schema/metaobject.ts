@@ -1,5 +1,5 @@
 import { relations } from 'drizzle-orm';
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { createInsertSchema, createSelectSchema } from 'drizzle-valibot';
 import { commonColumns, statusEnum, syncColumns } from '../utils';
 import { media } from './media';
@@ -65,7 +65,11 @@ export const metaobject = sqliteTable('metaobject', {
 
 	...syncColumns,
 	...commonColumns
-});
+}, (t) => [
+	// Every storefront request builds nav from `WHERE type='page'`, and sitemap /
+	// imports filter by type too — avoid scanning all metaobjects each time.
+	index('metaobject_type_idx').on(t.type)
+]);
 
 export const metaobjectRelations = relations(metaobject, ({ one, many }) => ({
 	parent: one(metaobject, {
