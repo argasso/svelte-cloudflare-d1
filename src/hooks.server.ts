@@ -29,19 +29,17 @@ function isCacheablePath(pathname: string): boolean {
  * store GET responses in the colo cache so repeat hits never touch the database.
  *
  * Scoped to requests with NO `cart` cookie: a shopper with a cart has a
- * personalised header (cart badge), so they always bypass the cache. The worker
- * runs on every request and we only ever read/write the cache for cookieless
- * ones, so a shopper can never be served a cached anonymous page. The response
- * handed back to the client is `no-store` — the cached copy lives ONLY inside
- * our explicit `caches.default`, never in a browser or shared/edge cache that
- * might key on URL alone. Runs first, so a hit short-circuits before the DB and
- * auth hooks. No-ops under `vite dev` (no Cache API / platform).
+ * personalised header (cart badge), so they always bypass the cache.
  *
- * NOTE: `wrangler pages dev` can't fully reproduce this — its local cache serves
- * `caches.default` puts by URL in front of the worker (ignoring our cookie gate
- * and Vary), so a cookied request there appears to get the cached page. On the
- * real edge the worker runs for every request, so the gate always applies.
- * Verify in production via the `x-argasso-cache: hit|miss` response header.
+ * Crucially, `caches.default` IS the Cloudflare edge cache: if we stored under
+ * the real request URL, the edge would auto-serve that entry for EVERY matching
+ * GET — including a shopper's — without ever running this worker, leaking the
+ * anonymous page to a cookied visitor. So we store under a SYNTHETIC key the
+ * edge never matches a real request against. The worker therefore runs on every
+ * request, the cookie gate always applies, and only our explicit cookie-gated
+ * `cache.match` serves the cached copy. The client response is `no-store` so the
+ * real URL is never edge/browser-cached either. Runs first, so a hit short-
+ * circuits before the DB and auth hooks. No-ops under `vite dev`.
  */
 const handleEdgeCache: Handle = async ({ event, resolve }) => {
 	const { request, url, platform } = event;
@@ -56,8 +54,10 @@ const handleEdgeCache: Handle = async ({ event, resolve }) => {
 		!request.headers.get('cookie')?.includes('cart=');
 
 	if (!cacheable || !cache) return resolve(event);
-	// Key on the method+URL only (cookieless requests have no other variance).
-	const cacheKey = new Request(url.toString(), { method: 'GET' });
+	// Synthetic key (real origin, reserved prefix the router never serves) so the
+	// edge never auto-serves this entry in front of the worker — retrieval is solely
+	// via our cookie-gated match below.
+	const cacheKey = new Request(`${url.origin}/__edge_cache__${url.pathname}${url.search}`);
 
 	const hit = await cache.match(cacheKey);
 	if (hit) {
@@ -72,8 +72,8 @@ const handleEdgeCache: Handle = async ({ event, resolve }) => {
 
 	// Only cache clean, non-personalised 200s.
 	if (response.status === 200 && !response.headers.has('set-cookie')) {
-		// Copy written to caches.default: `public` + max-age makes it cacheable there
-		// and sets the TTL. It's only ever retrieved via our cookie-gated match above.
+		// Copy written to caches.default under the synthetic key: `public` + max-age
+		// makes it storable there and sets the TTL. Retrieved only via match() above.
 		const toStore = new Response(response.clone().body, response);
 		toStore.headers.set('cache-control', `public, max-age=${EDGE_CACHE_TTL}`);
 		const put = cache.put(cacheKey, toStore);
